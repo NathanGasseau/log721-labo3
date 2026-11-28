@@ -1,0 +1,49 @@
+# LOG721 - Labo 3 : pipeline de traitement par flux (Flink) sur les données GTFS-RT de la STM
+#
+# Démarrer :            docker compose up --build
+# Voir la sortie :      docker compose logs -f taskmanager
+# Interface Flink :     http://localhost:8081
+# Arrêter :             docker compose down
+#
+# Paramètres (fichier .env, voir .env.example) :
+#   INTERVAL_MS          pause entre deux traces en ms (20000 selon l'énoncé, ~200 pour la démo)
+#   EXTRACT_PARALLELISM  nombre de copies de l'opérateur Extract (max 4 = nombre de slots du taskmanager)
+#   GTFS_DATA_DIR        dossier local contenant les fichiers vehiclePositions_<timestamp>.bin
+
+services:
+  # JobManager en "application mode" : lance directement notre job au démarrage.
+  # C'est le seul service qui construit l'image (sinon les deux builds parallèles entrent en conflit).
+  jobmanager:
+    build: ./pipeline
+    image: log721-labo3-pipeline:latest
+    command: standalone-job --job-classname ca.etsmtl.log721.labo3.PipelineJob
+    ports:
+      - "8081:8081"   # interface web de Flink (DAG, opérateurs, parallélisme)
+    environment:
+      INTERVAL_MS: ${INTERVAL_MS:-20000}
+      EXTRACT_PARALLELISM: ${EXTRACT_PARALLELISM:-2}
+      GTFS_DATA_DIR: /data/gtfs
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        parallelism.default: 2
+
+  # TaskManager : exécute les opérateurs. Le print() de la console sort dans ses logs.
+  taskmanager:
+    image: log721-labo3-pipeline:latest   # réutilise l'image construite par le jobmanager
+    pull_policy: never                    # image locale : ne pas chercher sur Docker Hub
+    command: taskmanager
+    depends_on:
+      - jobmanager
+    volumes:
+      # La FileSource s'exécute sur le TaskManager : c'est lui qui doit voir les fichiers
+      - ${GTFS_DATA_DIR:-./data/gtfs_data}:/data/gtfs:ro
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 4
+        parallelism.default: 2
+
+  # À ajouter par la suite :
+  # redis:      image redis           (historique des positions par timestamp)
+  # mosquitto:  image eclipse-mosquitto (alertes alerts/<vehicleId>)
+  # api / frontend : webview (node api.js + serveur web)
