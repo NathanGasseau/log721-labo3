@@ -16,6 +16,9 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Doit correspondre à l'image Docker flink:1.20-java17 -->
         <flink.version>1.20.5</flink.version>
+        <gtfs-rt-bindings.version>0.0.8</gtfs-rt-bindings.version>
+        <!-- Les bindings 0.0.8 sont générés avec protobuf 3.16 : compatibles avec tout runtime 3.x plus récent -->
+        <protobuf.version>3.25.5</protobuf.version>
         <main.class>ca.etsmtl.log721.labo3.PipelineJob</main.class>
     </properties>
 
@@ -34,8 +37,26 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- Decode : classes Java générées à partir de gtfs-realtime.proto (FeedMessage, etc.) -->
+        <dependency>
+            <groupId>org.mobilitydata</groupId>
+            <artifactId>gtfs-realtime-bindings</artifactId>
+            <version>${gtfs-rt-bindings.version}</version>
+        </dependency>
+        <!-- Decode : runtime protobuf + JsonFormat (conversion protobuf → JSON).
+             Les deux à la même version pour éviter les conflits. -->
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+            <version>${protobuf.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java-util</artifactId>
+            <version>${protobuf.version}</version>
+        </dependency>
+
         <!-- Dépendances à ajouter plus tard (scope compile, elles seront incluses dans le jar) :
-             - Decode  : org.mobilitydata:gtfs-realtime-bindings + com.google.protobuf:protobuf-java-util
              - Split   : com.fasterxml.jackson.core:jackson-databind
              - Redis   : redis.clients:jedis
              - MQTT    : org.eclipse.paho:org.eclipse.paho.client.mqttv3 -->

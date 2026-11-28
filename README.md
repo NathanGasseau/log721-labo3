@@ -12,7 +12,7 @@ FileSource → Decode → Split → Extract ─┬─→ Redis (historique des p
 | Opérateur | Rôle | État |
 |---|---|---|
 | FileSource | Lit un fichier `.bin` toutes les `INTERVAL_MS` ms, en ordre chronologique | ✅ |
-| Decode | Protobuf → JSON | à faire |
+| Decode | Protobuf → JSON (`FeedMessage.parseFrom` + `JsonFormat`) | ✅ |
 | Split | 1 trace → 1 tuple par véhicule | à faire |
 | Extract | `{timestamp, vehicleId, lat, lon}` | à faire |
 | Redis / Alertes MQTT | Branches de sortie | à faire |
@@ -30,8 +30,10 @@ FileSource → Decode → Split → Extract ─┬─→ Redis (historique des p
     └── src/main/java/ca/etsmtl/log721/labo3/
         ├── PipelineJob.java          # Point d'entrée, construction du DAG
         ├── JobConfig.java            # Paramètres (arguments > variables d'env > défauts)
-        ├── model/RawTrace.java       # Trace brute {timestamp, fichier, payload}
-        └── source/GtfsTraceFileSource.java   # Opérateur FileSource
+        ├── model/RawTrace.java       # Trace brute {timestamp, fichier, payload protobuf}
+        ├── model/DecodedTrace.java   # Trace décodée {timestamp, json}
+        ├── source/GtfsTraceFileSource.java   # Opérateur FileSource
+        └── operators/DecodeFunction.java     # Opérateur Decode
 ```
 
 ## Lancer
@@ -48,11 +50,25 @@ docker compose logs -f taskmanager   # dans un autre terminal : sortie console d
 - Intervalle rapide pour la démo : `INTERVAL_MS=200` dans `.env`, puis `docker compose up --build` (les conteneurs sont recréés).
 - Arrêter : `docker compose down`
 
-Sortie attendue dans les logs du taskmanager :
+Sortie attendue dans les logs du taskmanager (`docker compose logs -f taskmanager | Select-String "Decode>"`) :
 
 ```
-FileSource> RawTrace{timestamp=1742156037 (2025-03-16 16:13:57), fichier=vehiclePositions_1742156037.bin, taille=45533 octets}
-FileSource> RawTrace{timestamp=1742156062 (2025-03-16 16:14:22), fichier=vehiclePositions_1742156062.bin, taille=45219 octets}
+Decode> DecodedTrace{timestamp=1742156037, taille JSON=175033 caractères, début={"header":{"gtfsRealtimeVersion":"2.0",...},"entity":[{"id":"39075","vehicle":{...
+```
+
+Structure d'une entité véhicule dans le JSON (environ 500 par trace) :
+
+```json
+{
+  "id": "39075",
+  "vehicle": {
+    "trip": { "tripId": "281530821", "routeId": "43", ... },
+    "position": { "latitude": 45.655834, "longitude": -73.569824, "bearing": 234.0, "speed": 15.00012 },
+    "timestamp": "1742156021",
+    "vehicle": { "id": "39075" },
+    ...
+  }
+}
 ```
 
 ## Lancer sans Docker (IntelliJ)
