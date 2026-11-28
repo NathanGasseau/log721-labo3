@@ -3,7 +3,9 @@ package ca.etsmtl.log721.labo3;
 import ca.etsmtl.log721.labo3.model.DecodedTrace;
 import ca.etsmtl.log721.labo3.model.RawTrace;
 import ca.etsmtl.log721.labo3.model.VehicleEntity;
+import ca.etsmtl.log721.labo3.model.VehiclePosition;
 import ca.etsmtl.log721.labo3.operators.DecodeFunction;
+import ca.etsmtl.log721.labo3.operators.ExtractFunction;
 import ca.etsmtl.log721.labo3.operators.SplitFunction;
 import ca.etsmtl.log721.labo3.source.GtfsTraceFileSource;
 import org.apache.flink.streaming.api.datastream.DataStream;
@@ -20,8 +22,8 @@ import org.slf4j.LoggerFactory;
  *                                          └─→ keyBy(vehicleId) → Détection d'arrêt → MQTT
  * </pre>
  *
- * <p>État actuel : FileSource → Decode → Split, avec une sortie console pour valider les tuples
- * produits (un par véhicule).
+ * <p>État actuel : partie 1 complète (FileSource → Decode → Split → Extract), avec une sortie
+ * console des positions extraites.
  */
 public class PipelineJob {
 
@@ -61,12 +63,22 @@ public class PipelineJob {
                 .uid("split")
                 .setParallelism(1);
 
-        // TODO 4. Extract : VehicleEntity → VehiclePosition {timestamp, vehicleId, lat, lon} (map, 1 → 1)
-        //         C'est ici que commence la parallélisation (plusieurs copies d'Extract).
+        // 4. Extract : VehicleEntity → VehiclePosition {timestamp, vehicleId, latitude, longitude}, 1 → 1.
+        //    C'est ici que commence la parallélisation : plusieurs copies d'Extract se partagent les
+        //    ≈ 500 tuples de chaque trace. Comme le parallélisme change (1 → N), Flink distribue les
+        //    tuples à tour de rôle entre les instances (rebalance).
+        DataStream<VehiclePosition> positions = vehicles
+                .flatMap(new ExtractFunction())
+                .name("Extract")
+                .uid("extract")
+                .setParallelism(config.extractParallelism);
+
+        // ---- Suite du DAG : deux branches à partir de "positions" ----
+        // TODO Branche 1 : positions → sink Redis (liste par timestamp + liste des timestamps)
+        // TODO Branche 2 : positions.keyBy(p -> p.vehicleId) → détection d'arrêt → sink MQTT alerts/<vehicleId>
 
         // Sortie console temporaire (visible dans les logs du TaskManager).
-        // Parallélisme 1 pour que l'affichage reste dans l'ordre chronologique.
-        vehicles.print("Split").name("Console (debug)").setParallelism(1);
+        positions.print("Extract").name("Console (debug)").setParallelism(1);
 
         env.execute("LOG721 Labo 3 - Pipeline GTFS-RT");
     }

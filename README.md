@@ -14,7 +14,7 @@ FileSource → Decode → Split → Extract ─┬─→ Redis (historique des p
 | FileSource | Lit un fichier `.bin` toutes les `INTERVAL_MS` ms, en ordre chronologique | ✅ |
 | Decode | Protobuf → JSON (`FeedMessage.parseFrom` + `JsonFormat`) | ✅ |
 | Split | 1 trace → 1 tuple par véhicule (≈ 500), via Jackson | ✅ |
-| Extract | `{timestamp, vehicleId, lat, lon}` | à faire |
+| Extract | `VehiclePosition {timestamp, vehicleId, latitude, longitude}`, en `EXTRACT_PARALLELISM` copies | ✅ |
 | Redis / Alertes MQTT | Branches de sortie | à faire |
 
 ## Structure
@@ -22,7 +22,7 @@ FileSource → Decode → Split → Extract ─┬─→ Redis (historique des p
 ```
 .
 ├── docker-compose.yml        # Cluster Flink (jobmanager + taskmanager)
-├── .env.example              # Paramètres (INTERVAL_MS, GTFS_DATA_DIR)
+├── .env.example              # Paramètres (INTERVAL_MS, EXTRACT_PARALLELISM, GTFS_DATA_DIR)
 ├── data/                     # Données GTFS-RT (non versionnées)
 └── pipeline/                 # Job Flink (Maven)
     ├── Dockerfile            # Build Maven → image Flink avec notre jar
@@ -33,9 +33,11 @@ FileSource → Decode → Split → Extract ─┬─→ Redis (historique des p
         ├── model/RawTrace.java       # Trace brute {timestamp, fichier, payload protobuf}
         ├── model/DecodedTrace.java   # Trace décodée {timestamp, json}
         ├── model/VehicleEntity.java  # Un véhicule {timestamp, json de l'entité}
+        ├── model/VehiclePosition.java        # Sortie de la partie 1 {timestamp, vehicleId, latitude, longitude}
         ├── source/GtfsTraceFileSource.java   # Opérateur FileSource
         ├── operators/DecodeFunction.java     # Opérateur Decode
-        └── operators/SplitFunction.java      # Opérateur Split
+        ├── operators/SplitFunction.java      # Opérateur Split
+        └── operators/ExtractFunction.java    # Opérateur Extract
 ```
 
 ## Lancer
@@ -55,14 +57,31 @@ docker compose logs -f taskmanager   # dans un autre terminal : sortie console d
 Sortie attendue dans les logs du taskmanager :
 
 ```powershell
-docker compose logs -f taskmanager | Select-String "Split :"   # résumé : une ligne par trace
-docker compose logs -f taskmanager | Select-String "Split>"    # détail : une ligne par véhicule
+docker compose logs -f taskmanager | Select-String "Split :"    # résumé : une ligne par trace
+docker compose logs -f taskmanager | Select-String "Extract>"   # détail : une position par véhicule
 ```
 
 ```
 Split : trace 1742156037 → 505 véhicules
-Split> VehicleEntity{timestamp=1742156037, json={"id":"39075","vehicle":{"trip":{...},"position":{"latitude":45.655834,...
+Extract> VehiclePosition{timestamp=1742156037, vehicleId=39075, latitude=45.655834, longitude=-73.569824}
 ```
+
+## Interface avec la partie 2 (Redis et alertes)
+
+La partie 1 produit un `DataStream<VehiclePosition>` nommé `positions` dans `PipelineJob` :
+
+```java
+public class VehiclePosition {
+    public long timestamp;     // timestamp de la trace (nom du fichier), en secondes
+    public String vehicleId;   // ex. "39075"
+    public double latitude;
+    public double longitude;
+}
+```
+
+Les deux branches se branchent sur ce flux (voir les `TODO` dans `PipelineJob`) :
+- Redis : `positions` → sink qui ajoute `[vehicleId, latitude, longitude]` à la liste `timestamp`.
+- Alertes : `positions.keyBy(p -> p.vehicleId)` → détection d'arrêt → sink MQTT `alerts/<vehicleId>`.
 
 Structure d'une entité véhicule dans le JSON (environ 500 par trace) :
 

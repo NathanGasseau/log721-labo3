@@ -18,18 +18,31 @@ public class JobConfig implements Serializable {
     /** Pause entre deux traces, en millisecondes (20 000 selon l'énoncé). */
     public final long intervalMs;
 
-    private JobConfig(String dataDir, long intervalMs) {
+    /** Nombre de copies (instances parallèles) de l'opérateur Extract. */
+    public final int extractParallelism;
+
+    private JobConfig(String dataDir, long intervalMs, int extractParallelism) {
         this.dataDir = dataDir;
         this.intervalMs = intervalMs;
+        this.extractParallelism = extractParallelism;
     }
 
     public static JobConfig fromArgsAndEnv(String[] args) {
         String dataDir = valeur(args, "--data-dir", "GTFS_DATA_DIR", "/data/gtfs");
+
         long intervalMs = Long.parseLong(valeur(args, "--interval-ms", "INTERVAL_MS", "20000"));
         if (intervalMs < 0) {
             throw new IllegalArgumentException("L'intervalle doit être >= 0 ms (reçu : " + intervalMs + ")");
         }
-        return new JobConfig(dataDir, intervalMs);
+
+        int extractParallelism = Integer.parseInt(
+                valeur(args, "--extract-parallelism", "EXTRACT_PARALLELISM", "2"));
+        if (extractParallelism < 1) {
+            throw new IllegalArgumentException(
+                    "Le parallélisme d'Extract doit être >= 1 (reçu : " + extractParallelism + ")");
+        }
+
+        return new JobConfig(dataDir, intervalMs, extractParallelism);
     }
 
     private static String valeur(String[] args, String option, String variableEnv, String defaut) {
@@ -44,6 +57,8 @@ public class JobConfig implements Serializable {
 
     @Override
     public String toString() {
-        return "JobConfig{dataDir=" + dataDir + ", intervalMs=" + intervalMs + "}";
+        return "JobConfig{dataDir=" + dataDir
+                + ", intervalMs=" + intervalMs
+                + ", extractParallelism=" + extractParallelism + "}";
     }
 }
