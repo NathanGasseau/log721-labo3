@@ -1,0 +1,15 @@
+# Paramètres locaux
+.env
+
+# Données GTFS-RT (230 Mo, fournies par le chargé de labo, non versionnées)
+data/*
+!data/README.md
+
+# Java / Maven
+target/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/

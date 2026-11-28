@@ -1,1 +1,61 @@
 # log721-labo3
+
+LOG721 — Labo 3 : traitement par flux en temps réel des positions d'autobus de la STM (GTFS-RT) avec Apache Flink 1.20 (Java 17), Redis et MQTT.
+
+## Architecture du pipeline (DAG)
+
+```
+FileSource → Decode → Split → Extract ─┬─→ Redis (historique des positions)
+                                       └─→ keyBy(vehicleId) → Détection d'arrêt → MQTT alerts/<vehicleId>
+```
+
+| Opérateur | Rôle | État |
+|---|---|---|
+| FileSource | Lit un fichier `.bin` toutes les `INTERVAL_MS` ms, en ordre chronologique | ✅ |
+| Decode | Protobuf → JSON | à faire |
+| Split | 1 trace → 1 tuple par véhicule | à faire |
+| Extract | `{timestamp, vehicleId, lat, lon}` | à faire |
+| Redis / Alertes MQTT | Branches de sortie | à faire |
+
+## Structure
+
+```
+.
+├── docker-compose.yml        # Cluster Flink (jobmanager + taskmanager)
+├── .env.example              # Paramètres (INTERVAL_MS, GTFS_DATA_DIR)
+├── data/                     # Données GTFS-RT (non versionnées)
+└── pipeline/                 # Job Flink (Maven)
+    ├── Dockerfile            # Build Maven → image Flink avec notre jar
+    ├── pom.xml
+    └── src/main/java/ca/etsmtl/log721/labo3/
+        ├── PipelineJob.java          # Point d'entrée, construction du DAG
+        ├── JobConfig.java            # Paramètres (arguments > variables d'env > défauts)
+        ├── model/RawTrace.java       # Trace brute {timestamp, fichier, payload}
+        └── source/GtfsTraceFileSource.java   # Opérateur FileSource
+```
+
+## Lancer
+
+Prérequis : Docker Desktop. Les données doivent être dans `data/gtfs_data/` (voir `data/README.md`).
+
+```bash
+cp .env.example .env              # optionnel, pour changer l'intervalle
+docker compose up --build
+docker compose logs -f taskmanager   # dans un autre terminal : sortie console du pipeline
+```
+
+- Interface Flink : http://localhost:8081
+- Intervalle rapide pour la démo : `INTERVAL_MS=200` dans `.env`, puis `docker compose up --build` (les conteneurs sont recréés).
+- Arrêter : `docker compose down`
+
+Sortie attendue dans les logs du taskmanager :
+
+```
+FileSource> RawTrace{timestamp=1742156037 (2025-03-16 16:13:57), fichier=vehiclePositions_1742156037.bin, taille=45533 octets}
+FileSource> RawTrace{timestamp=1742156062 (2025-03-16 16:14:22), fichier=vehiclePositions_1742156062.bin, taille=45219 octets}
+```
+
+## Lancer sans Docker (IntelliJ)
+
+Classe principale `ca.etsmtl.log721.labo3.PipelineJob`, arguments : `--data-dir ../data/gtfs_data --interval-ms 1000`.
+Dans la configuration d'exécution, cocher **« Add dependencies with "provided" scope to classpath »** (Flink est en scope `provided`).
