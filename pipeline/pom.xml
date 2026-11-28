@@ -19,6 +19,7 @@
         <gtfs-rt-bindings.version>0.0.8</gtfs-rt-bindings.version>
         <!-- Les bindings 0.0.8 sont générés avec protobuf 3.16 : compatibles avec tout runtime 3.x plus récent -->
         <protobuf.version>3.25.5</protobuf.version>
+        <jackson.version>2.17.2</jackson.version>
         <main.class>ca.etsmtl.log721.labo3.PipelineJob</main.class>
     </properties>
 
@@ -56,8 +57,16 @@
             <version>${protobuf.version}</version>
         </dependency>
 
+        <!-- Split / Extract : lecture et écriture du JSON (Jackson).
+             Flink contient sa propre copie de Jackson, mais renommée (shaded) pour usage interne :
+             on ajoute la nôtre. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson.version}</version>
+        </dependency>
+
         <!-- Dépendances à ajouter plus tard (scope compile, elles seront incluses dans le jar) :
-             - Split   : com.fasterxml.jackson.core:jackson-databind
              - Redis   : redis.clients:jedis
              - MQTT    : org.eclipse.paho:org.eclipse.paho.client.mqttv3 -->
     </dependencies>

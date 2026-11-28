@@ -13,7 +13,7 @@ FileSource → Decode → Split → Extract ─┬─→ Redis (historique des p
 |---|---|---|
 | FileSource | Lit un fichier `.bin` toutes les `INTERVAL_MS` ms, en ordre chronologique | ✅ |
 | Decode | Protobuf → JSON (`FeedMessage.parseFrom` + `JsonFormat`) | ✅ |
-| Split | 1 trace → 1 tuple par véhicule | à faire |
+| Split | 1 trace → 1 tuple par véhicule (≈ 500), via Jackson | ✅ |
 | Extract | `{timestamp, vehicleId, lat, lon}` | à faire |
 | Redis / Alertes MQTT | Branches de sortie | à faire |
 
@@ -32,8 +32,10 @@ FileSource → Decode → Split → Extract ─┬─→ Redis (historique des p
         ├── JobConfig.java            # Paramètres (arguments > variables d'env > défauts)
         ├── model/RawTrace.java       # Trace brute {timestamp, fichier, payload protobuf}
         ├── model/DecodedTrace.java   # Trace décodée {timestamp, json}
+        ├── model/VehicleEntity.java  # Un véhicule {timestamp, json de l'entité}
         ├── source/GtfsTraceFileSource.java   # Opérateur FileSource
-        └── operators/DecodeFunction.java     # Opérateur Decode
+        ├── operators/DecodeFunction.java     # Opérateur Decode
+        └── operators/SplitFunction.java      # Opérateur Split
 ```
 
 ## Lancer
@@ -50,10 +52,16 @@ docker compose logs -f taskmanager   # dans un autre terminal : sortie console d
 - Intervalle rapide pour la démo : `INTERVAL_MS=200` dans `.env`, puis `docker compose up --build` (les conteneurs sont recréés).
 - Arrêter : `docker compose down`
 
-Sortie attendue dans les logs du taskmanager (`docker compose logs -f taskmanager | Select-String "Decode>"`) :
+Sortie attendue dans les logs du taskmanager :
+
+```powershell
+docker compose logs -f taskmanager | Select-String "Split :"   # résumé : une ligne par trace
+docker compose logs -f taskmanager | Select-String "Split>"    # détail : une ligne par véhicule
+```
 
 ```
-Decode> DecodedTrace{timestamp=1742156037, taille JSON=175033 caractères, début={"header":{"gtfsRealtimeVersion":"2.0",...},"entity":[{"id":"39075","vehicle":{...
+Split : trace 1742156037 → 505 véhicules
+Split> VehicleEntity{timestamp=1742156037, json={"id":"39075","vehicle":{"trip":{...},"position":{"latitude":45.655834,...
 ```
 
 Structure d'une entité véhicule dans le JSON (environ 500 par trace) :

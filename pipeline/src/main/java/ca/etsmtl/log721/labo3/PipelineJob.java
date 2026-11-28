@@ -2,7 +2,9 @@ package ca.etsmtl.log721.labo3;
 
 import ca.etsmtl.log721.labo3.model.DecodedTrace;
 import ca.etsmtl.log721.labo3.model.RawTrace;
+import ca.etsmtl.log721.labo3.model.VehicleEntity;
 import ca.etsmtl.log721.labo3.operators.DecodeFunction;
+import ca.etsmtl.log721.labo3.operators.SplitFunction;
 import ca.etsmtl.log721.labo3.source.GtfsTraceFileSource;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
@@ -18,7 +20,8 @@ import org.slf4j.LoggerFactory;
  *                                          └─→ keyBy(vehicleId) → Détection d'arrêt → MQTT
  * </pre>
  *
- * <p>État actuel : FileSource → Decode, avec une sortie console pour valider le JSON produit.
+ * <p>État actuel : FileSource → Decode → Split, avec une sortie console pour valider les tuples
+ * produits (un par véhicule).
  */
 public class PipelineJob {
 
@@ -50,12 +53,20 @@ public class PipelineJob {
                 .uid("decode")
                 .setParallelism(1);
 
-        // TODO 3. Split   : trace JSON → une entité par véhicule                    (flatMap, 1 → n)
-        // TODO 4. Extract : entité → VehiclePosition {timestamp, vehicleId, lat, lon} (map, 1 → 1)
+        // 3. Split : DecodedTrace → un VehicleEntity par véhicule, 1 → n (≈ 500 par trace).
+        //    Parallélisme 1 : il n'y a toujours qu'une trace à découper toutes les 20 s.
+        DataStream<VehicleEntity> vehicles = decoded
+                .flatMap(new SplitFunction())
+                .name("Split")
+                .uid("split")
+                .setParallelism(1);
+
+        // TODO 4. Extract : VehicleEntity → VehiclePosition {timestamp, vehicleId, lat, lon} (map, 1 → 1)
+        //         C'est ici que commence la parallélisation (plusieurs copies d'Extract).
 
         // Sortie console temporaire (visible dans les logs du TaskManager).
         // Parallélisme 1 pour que l'affichage reste dans l'ordre chronologique.
-        decoded.print("Decode").name("Console (debug)").setParallelism(1);
+        vehicles.print("Split").name("Console (debug)").setParallelism(1);
 
         env.execute("LOG721 Labo 3 - Pipeline GTFS-RT");
     }
